@@ -1,0 +1,35 @@
+# Watchlist and thresholds — adjust here, not in code (NFR-04).
+# ISO-3 codes. This starting basket is a representative EM sovereign set,
+# not LGT's actual holdings.
+watchlist:
+  - BRA  # Brazil
+  - MEX  # Mexico
+  - TUR  # Turkey
+  - ZAF  # South Africa
+  - IDN  # Indonesia
+  - IND  # India
+  - NGA  # Nigeria
+  - EGY  # Egypt
+  - ARG  # Argentina
+  - VNM  # Vietnam
+
+indicators:
+  external_debt_pct_gni: DT.DOD.DECT.GN.ZS
+  reserves_usd: FI.RES.TOTL.CD
+  external_debt_usd: DT.DOD.DECT.CD
+  gdp_usd: NY.GDP.MKTP.CD
+
+thresholds:
+  # Illustrative starting point (broadly in line with IMF debt
+  # sustainability framework conventions for market-access countries),
+  # not LGT's actual internal risk limit — see docs/03 assumptions.
+  external_debt_pct_gni_flag: 60.0
+  reserve_cover_min_ratio: null  # set a float (e.g. 0.30) to enable this check
+
+trend:
+  years_of_history: 8
+  slope_threshold_pct_per_year: 0.5
+
+narrative:
+  model: claude-sonnet-5  # override via LGT_ANALYSIS_MODEL env var
+  max_words: 200
