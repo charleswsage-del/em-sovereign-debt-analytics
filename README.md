@@ -1,14 +1,14 @@
-# EM Sovereign Debt Screening — a BA + technical delivery portfolio piece
+# EM Sovereign Debt Screening: a BA + technical delivery portfolio piece
 
-This repo is a mock consulting engagement, built to demonstrate business analysis methodology applied to an alternative-investment analytics problem, end to end: from a stakeholder brief through to working, tested code.
+This is a mock consulting engagement. The goal: show business analysis methodology applied to an alternative-investment analytics problem, end to end, from a stakeholder brief through to working, tested code.
 
-**The scenario:** a fictional portfolio manager at LGT Capital Partners (Pfäffikon, Switzerland) asks for a repeatable way to screen and monitor sovereign risk across an emerging-market fixed income watchlist, using public data he can defend to an investment committee.
+**The scenario:** a fictional portfolio manager at LGT Capital Partners (Pfäffikon, Switzerland) wants a repeatable way to screen and monitor sovereign risk across an emerging-market fixed income watchlist, using public data he can defend to an investment committee.
 
-**What's real:** the World Bank Indicators API calls, the data structure they return, the pandas pipeline, and the test suite. What's fictional: the stakeholder, the specific watchlist (a representative EM basket, not LGT's actual holdings), and the risk thresholds (illustrative, informed by IMF debt sustainability conventions — see assumptions in `docs/03`).
+**What's real:** the World Bank API calls, the data structure they return, the pandas pipeline, the charts, the test suite, and a bug I found and fixed while smoke-testing it. **What's fictional:** the stakeholder, the watchlist (a representative EM basket, not LGT's actual holdings), and the risk thresholds (illustrative starting points, not LGT's internal limits).
 
 ## Why this exists
 
-I'm building a portfolio piece for a Business Analyst — Data & Analytics role. Most BA portfolios show either the documentation side (requirements, user stories, process docs) or the technical side (a script, a notebook), rarely both, and rarely showing the connective tissue between them — how a stakeholder ask becomes a testable requirement becomes a design decision becomes code that either does or doesn't do what was promised. That connective tissue, and being honest about where the pipeline broke during development and how the tests caught it, is really the point of this repo.
+Most BA portfolios show one side of the job: either the documents (requirements, user stories, process maps) or the code. Rarely both, and rarely the connective tissue between them, how a stakeholder ask becomes a testable requirement becomes a design decision becomes code that either does or doesn't do what was promised. That connective tissue is the actual point of this repo. So is being honest about where the pipeline broke during the build and how the tests caught it.
 
 ## Repo structure
 
@@ -16,51 +16,57 @@ I'm building a portfolio piece for a Business Analyst — Data & Analytics role.
 docs/
   01_stakeholder_brief.md          fictional PM request that kicks off the engagement
   02_user_stories.md               4 user stories, Given/When/Then acceptance criteria
-  03_functional_requirements.md    data & functional requirements, traced back to the stories
-  04_solution_design.md            architecture, module responsibilities, data model, trade-offs
-  06_test_cases.md                 traceability matrix + a worked example of a bug the tests caught
+  03_functional_requirements.md    data & functional requirements, traced to the stories
+  04_solution_design.md            architecture, module design, trade-offs
+  05_governance.md                 model risk, change control, LLM use, sign-off
+  06_test_cases.md                 traceability matrix + two bugs the tests actually caught
+  07_known_limitations.md          what's illustrative, what's a proxy, what I'd fix next
 src/
   main.py          CLI orchestrator
   load_data.py      World Bank API client
   clean_data.py     tidy reshaping, explicit gap-flagging
   analyze.py        ratios, threshold flags, trend classification
-  insights.py        optional Claude API narrative
-  report.py          Markdown + CSV report rendering, run-to-run diff
+  insights.py        optional Claude API headline
+  report.py          charts, Markdown + CSV report, run-to-run diff
 tests/
-  fixtures/worldbank_sample_response.json   a real captured API response, used as a test fixture
-  test_pipeline.py                          12 tests, IDs cross-referenced in docs/06
-config.yaml       watchlist, indicator codes, thresholds — nothing risk-relevant is hardcoded
+  fixtures/worldbank_sample_response.json   a real captured API response, used as a fixture
+  test_pipeline.py                          15 tests, IDs cross-referenced in docs/06
+config.yaml       watchlist, indicator codes, thresholds. Nothing risk-relevant is hardcoded.
 ```
 
-Read the docs in order (01 → 04) for the BA narrative; jump straight to `src/` and `tests/` for the code.
+Read the docs in order (01 to 07) for the full BA narrative. Or go straight to `src/` and `tests/` for the code.
 
 ## Running it
 
 ```bash
-python -m venv venv && source venv/bin/activate   # or your preferred env manager
+python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 
 cd src
-python main.py --no-ai                 # numeric report only, no Claude API needed
-python main.py                         # full run including narrative (needs ANTHROPIC_API_KEY)
+python main.py --no-ai                 # numeric report + charts, no Claude API needed
+python main.py                         # full run including narrative headline (needs ANTHROPIC_API_KEY)
 python main.py --watchlist BRA,MEX,ZAF # override the watchlist for a single run
 ```
 
-Reports land in `data/processed/` as a Markdown file and a CSV export.
+Reports land in `data/processed/`: a Markdown file with two embedded charts, a CSV export, and a `latest_screening.csv` baseline the next run diffs against.
 
-To run the test suite:
+Run the tests with:
 
 ```bash
-pip install -r requirements.txt
 pytest tests/ -v
 ```
 
-## Data source & attribution
+## Data source and attribution
 
-All figures come from the World Bank's public Indicators API (`api.worldbank.org/v2`), covering the World Development Indicators and International Debt Statistics collections. No paid data source is used. See the [World Bank's terms of use](https://datatopics.worldbank.org/debt/) for reuse conditions — attribution is included automatically in every generated report.
+All figures come from the World Bank's public Indicators API (`api.worldbank.org/v2`), covering World Development Indicators and International Debt Statistics. No paid data source. See the [World Bank's terms of use](https://datatopics.worldbank.org/debt/). Attribution is written into every generated report automatically.
+
+## What I'd want you to notice
+
+`docs/06_test_cases.md` walks through two bugs I found while building this, not just the tests that would in theory catch them, but the actual moment I caught each one and what the fix was. One was a pandas pivot quietly producing duplicate rows. The other was a trend classifier that would have told a portfolio manager rising reserves were a bad sign. Both would have shipped clean if I'd stopped at "the unit tests pass." Neither should have shipped at all, and the reason they didn't is the part of this I'd want a reviewer to look at closely.
 
 ## What I'd do differently in a real engagement
 
-- The risk thresholds in `config.yaml` are illustrative. In a real engagement these come from the risk team, not from the BA or the data.
-- The watchlist would be pulled from the actual portfolio system rather than a static config list.
-- I'd want a conversation with compliance before the narrative step goes anywhere near a live IC pack, even with the "additive, not load-bearing" design — an LLM-generated summary in a committee document is a policy question, not just a technical one.
+- The thresholds in `config.yaml` are a starting point. In a real engagement they come from the risk team, not from the BA or the data.
+- The watchlist would be pulled from the actual portfolio or an index (EMBI-style constituents), not chosen by hand.
+- I'd want a conversation with compliance before the narrative headline goes anywhere near a live IC pack, even with the "additive, not load-bearing" design. An LLM-generated line in a committee document is a policy question, not just a technical one. See `docs/05_governance.md`.
+- The reserve cover metric here is a coverage signal, not the standard rollover-risk metric (Greenspan-Guidotti uses short-term debt, not total debt). See `docs/07_known_limitations.md` for what I'd add.

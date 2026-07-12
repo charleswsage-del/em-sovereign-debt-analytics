@@ -1,4 +1,4 @@
-# Watchlist and thresholds — adjust here, not in code (NFR-04).
+# Watchlist and thresholds. Adjust here, not in code (NFR-04).
 # ISO-3 codes. This starting basket is a representative EM sovereign set,
 # not LGT's actual holdings.
 watchlist:
@@ -22,7 +22,7 @@ indicators:
 thresholds:
   # Illustrative starting point (broadly in line with IMF debt
   # sustainability framework conventions for market-access countries),
-  # not LGT's actual internal risk limit — see docs/03 assumptions.
+  # not LGT's actual internal risk limit, see docs/03 assumptions.
   external_debt_pct_gni_flag: 60.0
   reserve_cover_min_ratio: null  # set a float (e.g. 0.30) to enable this check
 

@@ -1,19 +1,20 @@
-# Test Cases & Traceability
+# Test Cases and Traceability
 
 ## Traceability matrix
 
-| Test ID | User story | Acceptance criterion covered | Automated? |
+| Test ID | User story | What it checks | Automated? |
 |---|---|---|---|
-| TC-01 | US-01 | Pipeline correctly parses the real World Bank API `[metadata, records]` response shape | Yes — `test_split_by_country_parses_real_response_shape` |
-| TC-02 | US-01, US-04 | Missing data is represented explicitly, never silently dropped | Yes — `test_missing_country_produces_explicit_missing_row`, `test_null_value_record_flagged_as_missing` |
-| TC-03 | US-01 | "Most recent value" correctly skips a null most-recent year rather than reporting null | Yes — `test_latest_non_missing_skips_null_most_recent_year` |
-| TC-04 | US-01 | Threshold breach flagging fires above the configured threshold and stays clear below it | Yes — `test_screen_watchlist_flags_breach_over_threshold`, `test_screen_watchlist_does_not_flag_under_threshold` |
-| TC-05 | US-02 | Trend classification requires a minimum history length and correctly detects a deteriorating slope | Yes — `test_trend_insufficient_history_below_minimum_years`, `test_trend_deteriorating_on_rising_series` |
-| TC-06 | US-02 | Compounding-risk detection requires 2+ simultaneously-deteriorating indicators, not just one | Yes — `test_compounding_risk_requires_multiple_deteriorating_indicators` |
-| TC-07 | US-03, FR-06 | Narrative generation fails gracefully (no exception, no report failure) when no API key is configured | Yes — `test_build_narrative_falls_back_without_api_key` |
-| TC-08 | US-04 | A country with no usable data for any indicator still appears in the screening output, marked unavailable | Yes — `test_screen_watchlist_keeps_all_missing_country_visible` |
-| TC-09 | US-01, NFR-01 | A full run against the default ~10-country watchlist completes without manual intervention | Manual — run `python main.py --no-ai` and confirm exit code 0 and both output files exist |
-| TC-10 | US-03 | Narrative word count stays within the ~200-word cap when the Claude API is live | Manual — requires a configured `ANTHROPIC_API_KEY`; not run in CI |
+| TC-01 | US-01 | Parses the real World Bank `[metadata, records]` response shape | Yes |
+| TC-02 | US-01, US-04 | Missing data is explicit, never silently dropped | Yes |
+| TC-03 | US-01 | "Most recent value" skips a null most-recent year instead of reporting null | Yes |
+| TC-04 | US-01 | Threshold breach flags fire above the threshold and stay clear below it | Yes |
+| TC-05 | US-02 | Trend classification needs a minimum history length and detects a rising slope | Yes |
+| TC-06 | US-02 | Compounding-risk detection needs 2+ simultaneously-deteriorating indicators, not just one | Yes |
+| TC-07 | US-03, FR-06 | Narrative generation fails gracefully with no API key configured | Yes |
+| TC-08 | US-04 | A country with no usable data for any indicator still shows up, marked unavailable | Yes |
+| TC-09 | US-01, NFR-01 | A full run against the default watchlist completes without manual intervention | Manual |
+| TC-10 | US-03 | Narrative headline stays within its word cap when the Claude API is live | Manual, needs `ANTHROPIC_API_KEY` |
+| TC-11 | US-02, US-03 | A rising indicator gets the right label (improving or deteriorating) depending on what it is, not just its direction | Yes |
 
 Run the automated suite with:
 
@@ -21,17 +22,29 @@ Run the automated suite with:
 pytest tests/ -v
 ```
 
-## A worked example: a bug this test suite actually caught
+15 tests, all passing at time of writing.
 
-While building this pipeline, an early version of `analyze.screen_watchlist` used pandas' `pivot_table` with `dropna=False` on a two-column (`country_iso3`, `country_name`) index to try to keep countries with no data visible in the report. That produced a cartesian product of every ISO-3 code against every country name observed anywhere in the batch — Nigeria's row, for example, showed up paired with Brazil's country name as well as its own.
+## Two bugs this suite actually caught
 
-TC-08 was written first, against the intended behaviour ("an all-missing country should appear exactly once, marked unavailable"), and it initially failed in a way that didn't reveal the cartesian-product issue on its own — the real shape of the bug only became visible when the full pipeline was smoke-tested end-to-end with a mixed BRA/NGA input and the rendered Markdown table was inspected by eye. The fix was to pivot on `country_iso3` alone and re-attach `country_name` via a separate lookup afterwards. TC-08 now guards against a regression of the original (correct) intent, and the smoke-test script below is what actually caught the cartesian-product shape of the bug.
+Most portfolios show a clean spec and a passing test suite and imply nothing ever went wrong along the way. That's not how building anything actually goes, and it's worth showing the parts that broke, since finding and fixing your own bugs is closer to what the BA/QA job actually is than writing a spec that happens to match the code you already wrote.
 
-This is the same category of failure documented in the Esstisch build (a DB constraint mismatch that failed silently because nobody checked the `.error` response) — different mechanism, same underlying lesson: reshaping/joining operations that are supposed to preserve every input row are exactly where silent duplication or silent dropping hides, and they deserve a test that inspects actual output, not just row counts.
+### Bug 1: a pivot table that duplicated rows
+
+An early version of `analyze.screen_watchlist` used `pivot_table` with `dropna=False` on a two-column index (`country_iso3`, `country_name`) to try to keep no-data countries visible in the report. Pandas doesn't do what that looks like it should do: with `dropna=False` on a multi-level index, it returns every combination of both levels, not just the pairs that were actually observed. Nigeria's row showed up paired with Brazil's country name as well as its own.
+
+This didn't fail loudly. It only surfaced when I ran the full pipeline end to end with a mixed input (one country with data, one with none) and read the rendered table by eye. TC-08 was written first, against the intended behaviour, and it initially passed anyway, because a single-country test doesn't have another country's name lying around to get cross-joined with. The fix: pivot on `country_iso3` alone, then attach `country_name` afterwards from a separate lookup.
+
+### Bug 2: rising wasn't always bad
+
+The original trend classifier labelled any indicator with a rising slope as "deteriorating." That's true for external debt. It's backwards for reserves, where rising is the good outcome, and for GDP. Left as it was, the narrative step would have told a portfolio manager that a country's growing reserves were a warning sign.
+
+The docstring on the original function actually admitted the gap: it said the caller would reinterpret direction per indicator. Nothing ever did. TC-05 passed the whole time, because it only tested a debt-style indicator, where rising genuinely is bad. The fix was `INDICATOR_RISK_DIRECTION` in `analyze.py`: a small map of which direction counts as deteriorating for each indicator, with anything not in the map getting a plain rising/falling/stable label instead of a risk judgement it can't back up. TC-11 now tests both a reserves-style indicator and an unmapped one.
+
+Both bugs have the same shape: the code had a comment or a docstring promising correct behaviour that the implementation didn't actually deliver, and the existing tests happened to only exercise the path where the promise and the behaviour lined up. The lesson isn't "write more tests." It's that a test suite only covers what someone thought to point it at, and running the whole thing end to end with deliberately awkward input is what actually catches the gap between what a function claims to do and what it does.
 
 ## Manual smoke test script
 
-Not part of the pytest suite (it exercises multi-module orchestration with fabricated data rather than a single unit), but included here for reference — this is the actual script used to catch the bug above:
+Used to catch both bugs above. Not part of the pytest suite, since it exercises the whole pipeline rather than one unit, but kept here because it's the actual tool that found the problems:
 
 ```python
 import sys
@@ -39,22 +52,28 @@ sys.path.insert(0, "src")
 import load_data, clean_data, analyze, report
 from pathlib import Path
 
-def fake_records(country, base, years=range(2017, 2025)):
-    return [{"country": {"value": country}, "date": str(y), "value": base + (y - 2017) * 2} for y in years]
+def fake_records(country, base, years=range(2017, 2025), step=2):
+    return [{"country": {"value": country}, "date": str(y), "value": base + (y - 2017) * step} for y in years]
 
 results = [
     load_data.IndicatorFetchResult("NGA", "DT.DOD.DECT.GN.ZS", [], error="no data"),
     load_data.IndicatorFetchResult("NGA", "FI.RES.TOTL.CD", [], error="no data"),
     load_data.IndicatorFetchResult("NGA", "DT.DOD.DECT.CD", [], error="no data"),
     load_data.IndicatorFetchResult("NGA", "NY.GDP.MKTP.CD", [], error="no data"),
-    load_data.IndicatorFetchResult("BRA", "DT.DOD.DECT.GN.ZS", fake_records("Brazil", 70)),
-    load_data.IndicatorFetchResult("BRA", "FI.RES.TOTL.CD", fake_records("Brazil", 300e9)),
-    load_data.IndicatorFetchResult("BRA", "DT.DOD.DECT.CD", fake_records("Brazil", 600e9)),
-    load_data.IndicatorFetchResult("BRA", "NY.GDP.MKTP.CD", fake_records("Brazil", 2e12)),
+    load_data.IndicatorFetchResult("BRA", "DT.DOD.DECT.GN.ZS", fake_records("Brazil", 55, step=4)),
+    load_data.IndicatorFetchResult("BRA", "FI.RES.TOTL.CD", fake_records("Brazil", 300e9, step=0)),
+    load_data.IndicatorFetchResult("BRA", "DT.DOD.DECT.CD", fake_records("Brazil", 600e9, step=0)),
+    load_data.IndicatorFetchResult("BRA", "NY.GDP.MKTP.CD", fake_records("Brazil", 2e12, step=0)),
+    load_data.IndicatorFetchResult("MEX", "DT.DOD.DECT.GN.ZS", fake_records("Mexico", 35, step=0)),
+    load_data.IndicatorFetchResult("MEX", "FI.RES.TOTL.CD", fake_records("Mexico", 200e9, step=5e9)),
+    load_data.IndicatorFetchResult("MEX", "DT.DOD.DECT.CD", fake_records("Mexico", 450e9, step=0)),
+    load_data.IndicatorFetchResult("MEX", "NY.GDP.MKTP.CD", fake_records("Mexico", 1.8e12, step=0)),
 ]
 
 tidy = clean_data.to_tidy_frame(results)
 latest = clean_data.latest_non_missing(tidy)
 screening = analyze.screen_watchlist(latest, external_debt_gni_threshold=60.0)
+trends = analyze.classify_trend(tidy, slope_threshold=0.5)
 print(screening[["country_iso3", "country_name", "data_available", "any_breach"]])
+print(trends)
 ```

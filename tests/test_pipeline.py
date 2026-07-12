@@ -170,6 +170,55 @@ def test_screen_watchlist_keeps_all_missing_country_visible():
     assert bool(zzz_row["data_available"]) is False
     assert bool(zzz_row["any_breach"]) is False  # missing =/= flagged as a breach
 
+
+# --- TC-11: rising is not always deteriorating — direction is indicator-aware (bug fix) ---
+
+def test_trend_rising_reserves_is_improving_not_deteriorating():
+    years = list(range(2017, 2025))
+    values = [100 + i * 10 for i in range(len(years))]  # rising reserves = good
+    frame = pd.DataFrame(
+        {
+            "country_iso3": ["GGG"] * len(years),
+            "indicator_code": ["FI.RES.TOTL.CD"] * len(years),
+            "year": years,
+            "value": values,
+            "is_missing": [False] * len(years),
+        }
+    )
+    result = analyze.classify_trend(frame, slope_threshold=0.5)
+    assert result.iloc[0]["trend"] == analyze.TREND_IMPROVING
+
+
+def test_trend_unknown_indicator_gets_no_risk_judgement():
+    years = list(range(2017, 2025))
+    values = [10 + i for i in range(len(years))]
+    frame = pd.DataFrame(
+        {
+            "country_iso3": ["HHH"] * len(years),
+            "indicator_code": ["SOME.UNMAPPED.INDICATOR"] * len(years),
+            "year": years,
+            "value": values,
+            "is_missing": [False] * len(years),
+        }
+    )
+    result = analyze.classify_trend(frame, slope_threshold=0.5)
+    assert result.iloc[0]["trend"] == analyze.TREND_UNCLASSIFIED
+
+
+def test_compounding_risk_not_triggered_by_improving_reserves_and_debt():
+    # A country improving on both fronts must not show up as compounding risk.
+    trend_frame = pd.DataFrame(
+        [
+            {"country_iso3": "III", "indicator_code": "FI.RES.TOTL.CD", "trend": analyze.TREND_IMPROVING},
+            {"country_iso3": "III", "indicator_code": "DT.DOD.DECT.GN.ZS", "trend": analyze.TREND_IMPROVING},
+        ]
+    )
+    result = analyze.compounding_risk_countries(trend_frame, min_deteriorating=2)
+    assert "III" not in result
+
+
+# --- TC-07: narrative generation degrades gracefully without an API key (US-03, FR-06) ---
+
 def test_build_narrative_falls_back_without_api_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     from insights import build_narrative

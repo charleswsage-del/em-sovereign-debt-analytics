@@ -1,15 +1,9 @@
 """
 insights.py
 
-Generates a short narrative summary from the aggregated screening output
-using the Claude API. This step is optional and additive (FR-06): a
-`--no-ai` run must still produce a complete numeric report without
-calling this module at all.
-
-Only aggregated, already-public screening output is sent to the API —
-never raw per-country payloads or anything not already destined for the
-report (mirrors the "send only aggregated stats" pattern used in the
-SBB punctuality pipeline).
+Optional narrative summary via the Claude API. Additive only (FR-06):
+a `--no-ai` run must produce a full numeric report without this module.
+Sends aggregated screening output only, never raw per-country payloads.
 """
 
 from __future__ import annotations
@@ -17,7 +11,7 @@ from __future__ import annotations
 import os
 
 DEFAULT_MODEL = "claude-sonnet-5"
-MAX_NARRATIVE_WORDS = 200
+MAX_NARRATIVE_WORDS = 60  # a headline, not a paragraph: the charts carry the story
 
 
 def build_narrative(screening_frame, trend_frame, model: str | None = None) -> str:
@@ -54,11 +48,11 @@ def build_narrative(screening_frame, trend_frame, model: str | None = None) -> s
                 {
                     "role": "user",
                     "content": (
-                        "You are drafting a short note for an investment committee pack. "
-                        "Using only the aggregated figures below, write a plain-English summary "
-                        f"of no more than {MAX_NARRATIVE_WORDS} words. State only what the figures "
-                        "support — do not speculate on causes not present in the data, and do not "
-                        "make any buy/sell recommendation.\n\n" + summary_input
+                        "One-sentence headline for an investment committee pack, "
+                        f"max {MAX_NARRATIVE_WORDS} words. The charts already show the "
+                        "detail. State only the single most important change, using only "
+                        "the figures below. No causal speculation, no buy/sell recommendation."
+                        "\n\n" + summary_input
                     ),
                 }
             ],

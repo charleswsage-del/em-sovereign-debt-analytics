@@ -1,8 +1,8 @@
 """
 report.py
 
-Renders the final Markdown + CSV report and supports diffing against a
-prior run's CSV export (FR-07).
+Renders the Markdown + CSV report, generates the two supporting charts,
+and diffs against a prior run (FR-07).
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import pandas as pd
 
 ATTRIBUTION = (
@@ -18,67 +19,158 @@ ATTRIBUTION = (
     "https://datatopics.worldbank.org/debt/ for terms of use."
 )
 
+COLOR_FLAGGED = "#B5533C"    # muted rust: flagged
+COLOR_CLEAR = "#5B7B6F"      # sage: clear
+COLOR_THRESHOLD = "#9A9A94"  # neutral grey: reference lines
+
 
 def render_report(
     screening_frame: pd.DataFrame,
     trend_frame: pd.DataFrame,
+    history_frame: pd.DataFrame,
     narrative: str,
+    external_debt_threshold: float,
     output_dir: Path,
+    compounding_countries: list[str] | None = None,
+    prior_csv_path: Path | None = None,
 ) -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    quadrant_path = output_dir / f"chart_quadrant_{timestamp}.png"
+    trend_path = output_dir / f"chart_trend_{timestamp}.png"
+    _quadrant_chart(screening_frame, external_debt_threshold, quadrant_path)
+    _trend_chart(history_frame, screening_frame, external_debt_threshold, trend_path)
+
+    changes = diff_against_prior(screening_frame, prior_csv_path) if prior_csv_path else pd.DataFrame(columns=["country_name", "change"])
 
     csv_path = output_dir / f"screening_{timestamp}.csv"
     screening_frame.to_csv(csv_path, index=False)
 
     md_path = output_dir / f"report_{timestamp}.md"
-    md_path.write_text(_render_markdown(screening_frame, trend_frame, narrative, timestamp))
-
+    md_path.write_text(
+        _render_markdown(
+            screening_frame, trend_frame, narrative, compounding_countries or [], changes,
+            quadrant_path.name, trend_path.name, timestamp,
+        )
+    )
     return md_path, csv_path
 
 
-def _render_markdown(screening_frame, trend_frame, narrative, timestamp) -> str:
+def _quadrant_chart(screening_frame: pd.DataFrame, threshold: float, path: Path) -> None:
+    """Debt ratio vs. reserve cover, one point per country. The threshold
+    line and colour do the flagging, no table needed to read this."""
+    frame = screening_frame[screening_frame["data_available"]]
+    fig, ax = plt.subplots(figsize=(7, 5))
+
+    for _, row in frame.iterrows():
+        color = COLOR_FLAGGED if row["any_breach"] else COLOR_CLEAR
+        ax.scatter(row["external_debt_pct_gni"], row["reserve_cover_of_ext_debt"],
+                   s=90, color=color, zorder=3)
+        ax.annotate(row["country_name"],
+                    (row["external_debt_pct_gni"], row["reserve_cover_of_ext_debt"]),
+                    textcoords="offset points", xytext=(6, 6), fontsize=9)
+
+    ax.axvline(threshold, color=COLOR_THRESHOLD, linestyle="--", linewidth=1)
+    ax.text(threshold, ax.get_ylim()[1], "  threshold", color=COLOR_THRESHOLD,
+            fontsize=8, va="top")
+
+    ax.set_xlabel("External debt (% of GNI)")
+    ax.set_ylabel("Reserve cover of external debt")
+    ax.set_title("EM watchlist: debt burden vs. reserve cover")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+PALETTE = ["#456C82", "#8C7A9E", "#C9A65A", "#6A6A9A", "#7A8450"]  # unflagged countries only
+
+
+def _trend_chart(history_frame: pd.DataFrame, screening_frame: pd.DataFrame, threshold: float, path: Path) -> None:
+    """External-debt-to-GNI over time, one line per country, coloured by
+    the same flagged/clear encoding as the quadrant chart. A country that
+    reads as rust in one chart should never read as sage in the other."""
+    series = history_frame[
+        (history_frame["indicator_code"] == "DT.DOD.DECT.GN.ZS") & (~history_frame["is_missing"])
+    ]
+    breach_lookup = screening_frame.set_index("country_name")["any_breach"].to_dict()
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    palette_cycle = iter(PALETTE)
+
+    for country_name, group in series.groupby("country_name"):
+        group = group.sort_values("year")
+        if breach_lookup.get(country_name):
+            color = COLOR_FLAGGED
+        else:
+            color = next(palette_cycle, COLOR_CLEAR)
+        ax.plot(group["year"], group["value"], marker="o", markersize=3, label=country_name, color=color)
+
+    ax.axhline(threshold, color=COLOR_THRESHOLD, linestyle="--", linewidth=1)
+    ax.set_xlabel("Year")
+    ax.set_ylabel("External debt (% of GNI)")
+    ax.set_title("External debt trend, EM watchlist")
+    ax.legend(loc="upper left", fontsize=8, frameon=False)
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def _render_markdown(
+    screening_frame, trend_frame, narrative, compounding_countries, changes_frame,
+    quadrant_img, trend_img, timestamp,
+) -> str:
     lines = [
-        f"# EM Sovereign Debt Screening — {timestamp}",
-        "",
-        "## Narrative summary",
+        f"# EM Sovereign Debt Screening: {timestamp}",
         "",
         narrative,
+        "",
+    ]
+
+    if compounding_countries:
+        lines += [
+            f"**Compounding risk:** {', '.join(compounding_countries)}. 2 or more indicators "
+            "deteriorating at once, distinct from a single threshold breach.",
+            "",
+        ]
+
+    if not changes_frame.empty:
+        lines += ["**Changed since last run:**"]
+        lines += [f"- {row['country_name']}: {row['change']}" for _, row in changes_frame.iterrows()]
+        lines += [""]
+
+    lines += [
+        f"![Debt burden vs. reserve cover]({quadrant_img})",
+        "",
+        f"![External debt trend]({trend_img})",
         "",
         "## Watchlist screening",
         "",
         _frame_to_markdown_table(
             screening_frame[
-                [
-                    "country_name",
-                    "external_debt_pct_gni",
-                    "reserve_cover_of_ext_debt",
-                    "data_available",
-                    "any_breach",
-                ]
-            ].rename(
-                columns={
-                    "country_name": "Country",
-                    "external_debt_pct_gni": "External debt (% GNI)",
-                    "reserve_cover_of_ext_debt": "Reserve cover of ext. debt",
-                    "data_available": "Data available",
-                    "any_breach": "Flagged",
-                }
-            )
+                ["country_name", "external_debt_pct_gni", "reserve_cover_of_ext_debt",
+                 "data_available", "any_breach"]
+            ].rename(columns={
+                "country_name": "Country",
+                "external_debt_pct_gni": "External debt (% GNI)",
+                "reserve_cover_of_ext_debt": "Reserve cover of ext. debt",
+                "data_available": "Data available",
+                "any_breach": "Flagged",
+            })
         ),
         "",
         "## Trend classification",
         "",
         _frame_to_markdown_table(
-            trend_frame.rename(
-                columns={
-                    "country_iso3": "Country",
-                    "indicator_code": "Indicator",
-                    "slope": "Slope (%/yr)",
-                    "years_observed": "Years observed",
-                    "trend": "Trend",
-                }
-            )
+            trend_frame.rename(columns={
+                "country_iso3": "Country",
+                "indicator_code": "Indicator",
+                "slope": "Slope (%/yr)",
+                "years_observed": "Years observed",
+                "trend": "Trend",
+            })
         ),
         "",
         "---",

@@ -6,7 +6,7 @@ Retrieves raw indicator data from the World Bank Indicators API
 
 The API returns a two-element JSON array: [metadata, records]. Most bugs
 in code that talks to this API come from expecting a flat record list at
-the root — see tests/fixtures/worldbank_sample_response.json for a real
+the root; see tests/fixtures/worldbank_sample_response.json for a real
 captured response and tests/test_pipeline.py for a regression test on
 this exact shape.
 """
@@ -51,7 +51,10 @@ def fetch_indicator(
     """
     countries_param = ";".join(c.lower() for c in country_iso3_list)
     url = f"{BASE_URL}/country/{countries_param}/indicator/{indicator_code}"
-    params = {"format": "json", "per_page": 1000, "mrv": years_of_history}
+    # mrnev = most recent *non-empty* values. Plain mrv can burn a slot on a
+    # null forecast-year row (e.g. next year, not yet reported) and quietly
+    # return fewer usable data points than requested.
+    params = {"format": "json", "per_page": 1000, "mrnev": years_of_history}
 
     last_error = None
     for attempt in range(retries + 1):
