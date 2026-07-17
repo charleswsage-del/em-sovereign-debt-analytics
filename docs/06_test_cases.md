@@ -15,6 +15,7 @@
 | TC-09 | US-01, NFR-01 | A full run against the default watchlist completes without manual intervention | Manual |
 | TC-10 | US-03 | Narrative headline stays within its word cap when the Claude API is live | Manual, needs `ANTHROPIC_API_KEY` |
 | TC-11 | US-02, US-03 | A rising indicator gets the right label (improving or deteriorating) depending on what it is, not just its direction | Yes |
+| TC-12 | US-02 | Trend chart colours stay distinct for every unflagged country in the watchlist, not just the first five | Yes |
 
 Run the automated suite with:
 
@@ -22,9 +23,9 @@ Run the automated suite with:
 pytest tests/ -v
 ```
 
-15 tests, all passing at time of writing.
+17 tests, all passing at time of writing.
 
-## Two bugs this suite actually caught
+## Three bugs this project actually caught
 
 Most portfolios show a clean spec and a passing test suite and imply nothing ever went wrong along the way. That's not how building anything actually goes, and it's worth showing the parts that broke, since finding and fixing your own bugs is closer to what the BA/QA job actually is than writing a spec that happens to match the code you already wrote.
 
@@ -41,6 +42,16 @@ The original trend classifier labelled any indicator with a rising slope as "det
 The docstring on the original function actually admitted the gap: it said the caller would reinterpret direction per indicator. Nothing ever did. TC-05 passed the whole time, because it only tested a debt-style indicator, where rising genuinely is bad. The fix was `INDICATOR_RISK_DIRECTION` in `analyze.py`: a small map of which direction counts as deteriorating for each indicator, with anything not in the map getting a plain rising/falling/stable label instead of a risk judgement it can't back up. TC-11 now tests both a reserves-style indicator and an unmapped one.
 
 Both bugs have the same shape: the code had a comment or a docstring promising correct behaviour that the implementation didn't actually deliver, and the existing tests happened to only exercise the path where the promise and the behaviour lined up. The lesson isn't "write more tests." It's that a test suite only covers what someone thought to point it at, and running the whole thing end to end with deliberately awkward input is what actually catches the gap between what a function claims to do and what it does.
+
+### Bug 3: the trend chart's colour palette ran out
+
+`report.py` had no test coverage at all, none of TC-01 through TC-11 touch it, because it renders a matplotlib figure rather than returning a value there was an obvious assertion for. That gap is exactly where this one hid.
+
+The trend chart assigns each unflagged country a colour from a five-entry `PALETTE`, cycling through with `iter()`. Once the current watchlist (10 countries, 9 unflagged after Nigeria's threshold breach) ran past the fifth colour, the code fell back to a single shared colour for every country after that. Mexico, South Africa, Turkiye, and Viet Nam were all plotted in the same green. The line chart still rendered without error and the legend still listed nine distinct names, so nothing in a code review would have flagged it. It only showed up when I generated a real chart against the live watchlist and looked at it.
+
+The fix: pull the colour assignment out into `_assign_trend_colors()`, a small function that maps country names to colours and can be tested on its own, and switch from a one-pass `iter()` to `itertools.cycle()` over a longer palette so it degrades to repeating colours only well past the watchlist size this project actually expects, instead of collapsing early. TC-12 now asserts every unflagged country in a 9-country watchlist gets a distinct colour, and a second test pins down that a flagged country always gets the flag colour regardless of position.
+
+The lesson here is different from the first two: not every part of a pipeline produces a return value you can assert on, and "it runs without throwing" is not the same as "it's correct." A chart that renders cleanly can still be silently wrong. The fix was to isolate the part that could be tested (colour assignment) from the part that can't (the matplotlib rendering itself), rather than leaving the whole function untestable because one piece of it isn't.
 
 ## Manual smoke test script
 

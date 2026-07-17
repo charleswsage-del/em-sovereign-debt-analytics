@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import analyze  # noqa: E402
 import clean_data  # noqa: E402
+import report  # noqa: E402
 from load_data import IndicatorFetchResult, _split_by_country  # noqa: E402
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "worldbank_sample_response.json"
@@ -227,3 +228,23 @@ def test_build_narrative_falls_back_without_api_key(monkeypatch):
     trends = pd.DataFrame(columns=["country_iso3", "indicator_code", "trend", "slope"])
     result = build_narrative(screening, trends)
     assert "unavailable" in result.lower() or "no countries" in result.lower()
+
+
+# --- TC-12: trend chart colours stay distinct beyond a 5-country watchlist (US-02) ---
+
+def test_trend_chart_colors_stay_distinct_for_full_watchlist():
+    # A watchlist with more unflagged countries than the old 5-colour
+    # palette used to collapse the extras onto one shared colour.
+    country_names = [
+        "Argentina", "Brazil", "Egypt", "India", "Indonesia",
+        "Mexico", "South Africa", "Turkiye", "Viet Nam",
+    ]
+    breach_lookup = {"Nigeria": True}  # not in country_names; confirms flagged path is untouched here
+    colors = report._assign_trend_colors(country_names, breach_lookup)
+    assert len(set(colors.values())) == len(country_names)
+
+
+def test_trend_chart_flagged_country_always_gets_flag_color():
+    colors = report._assign_trend_colors(["Nigeria", "Brazil"], {"Nigeria": True})
+    assert colors["Nigeria"] == report.COLOR_FLAGGED
+    assert colors["Brazil"] != report.COLOR_FLAGGED

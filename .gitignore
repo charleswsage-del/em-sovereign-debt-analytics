@@ -4,4 +4,5 @@ venv/
 .pytest_cache/
 data/processed/*.md
 data/processed/*.csv
+data/processed/*.png
 .env

@@ -8,6 +8,7 @@ and diffs against a prior run (FR-07).
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from itertools import cycle
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -84,7 +85,28 @@ def _quadrant_chart(screening_frame: pd.DataFrame, threshold: float, path: Path)
     plt.close(fig)
 
 
-PALETTE = ["#456C82", "#8C7A9E", "#C9A65A", "#6A6A9A", "#7A8450"]  # unflagged countries only
+
+PALETTE = [
+    "#456C82", "#8C7A9E", "#C9A65A", "#6A6A9A", "#7A8450",
+    "#4A7A8C", "#9E7A5A", "#6E8C6A", "#8A5A7A", "#5A7A9E",
+    "#A0824A", "#7A6A8C",
+]  # unflagged countries only; must stay clear of COLOR_FLAGGED/CLEAR/THRESHOLD hues
+
+
+def _assign_trend_colors(country_names: list[str], breach_lookup: dict[str, bool]) -> dict[str, str]:
+    """Maps each country to a plot colour: flagged countries always get
+    COLOR_FLAGGED, unflagged countries cycle through PALETTE. Cycling
+    (rather than falling back to a single shared colour once PALETTE is
+    exhausted) keeps countries visually distinguishable even if the
+    watchlist grows past len(PALETTE)."""
+    palette_cycle = cycle(PALETTE)
+    colors = {}
+    for country_name in country_names:
+        if breach_lookup.get(country_name):
+            colors[country_name] = COLOR_FLAGGED
+        else:
+            colors[country_name] = next(palette_cycle)
+    return colors
 
 
 def _trend_chart(history_frame: pd.DataFrame, screening_frame: pd.DataFrame, threshold: float, path: Path) -> None:
@@ -95,17 +117,15 @@ def _trend_chart(history_frame: pd.DataFrame, screening_frame: pd.DataFrame, thr
         (history_frame["indicator_code"] == "DT.DOD.DECT.GN.ZS") & (~history_frame["is_missing"])
     ]
     breach_lookup = screening_frame.set_index("country_name")["any_breach"].to_dict()
+    country_names = sorted(series["country_name"].unique())
+    colors = _assign_trend_colors(country_names, breach_lookup)
 
     fig, ax = plt.subplots(figsize=(8, 5))
-    palette_cycle = iter(PALETTE)
 
     for country_name, group in series.groupby("country_name"):
         group = group.sort_values("year")
-        if breach_lookup.get(country_name):
-            color = COLOR_FLAGGED
-        else:
-            color = next(palette_cycle, COLOR_CLEAR)
-        ax.plot(group["year"], group["value"], marker="o", markersize=3, label=country_name, color=color)
+        ax.plot(group["year"], group["value"], marker="o", markersize=3,
+                 label=country_name, color=colors[country_name])
 
     ax.axhline(threshold, color=COLOR_THRESHOLD, linestyle="--", linewidth=1)
     ax.set_xlabel("Year")

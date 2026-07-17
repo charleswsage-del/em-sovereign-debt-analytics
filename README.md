@@ -19,7 +19,7 @@ docs/
   03_functional_requirements.md    data & functional requirements, traced to the stories
   04_solution_design.md            architecture, module design, trade-offs
   05_governance.md                 model risk, change control, LLM use, sign-off
-  06_test_cases.md                 traceability matrix + two bugs the tests actually caught
+  06_test_cases.md                 traceability matrix + three bugs found while building this
   07_known_limitations.md          what's illustrative, what's a proxy, what I'd fix next
 src/
   main.py          CLI orchestrator
@@ -50,6 +50,14 @@ python main.py --watchlist BRA,MEX,ZAF # override the watchlist for a single run
 
 Reports land in `data/processed/`: a Markdown file with two embedded charts, a CSV export, and a `latest_screening.csv` baseline the next run diffs against.
 
+## Example output
+
+Both charts below are a real run against the current watchlist, not mock-ups. Nigeria is the only country flagged over the external debt threshold in this run, coloured consistently across both charts.
+
+![Debt burden vs. reserve cover, one point per country in the watchlist](docs/images/chart_quadrant_example.png)
+
+![External debt trend over time, one line per country](docs/images/chart_trend_example.png)
+
 Run the tests with:
 
 ```bash
@@ -62,7 +70,7 @@ All figures come from the World Bank's public Indicators API (`api.worldbank.org
 
 ## What I'd want you to notice
 
-`docs/06_test_cases.md` walks through two bugs I found while building this, not just the tests that would in theory catch them, but the actual moment I caught each one and what the fix was. One was a pandas pivot quietly producing duplicate rows. The other was a trend classifier that would have told a portfolio manager rising reserves were a bad sign. Both would have shipped clean if I'd stopped at "the unit tests pass." Neither should have shipped at all, and the reason they didn't is the part of this I'd want a reviewer to look at closely.
+`docs/06_test_cases.md` walks through three bugs I found while building this, not just the tests that would in theory catch them, but the actual moment I caught each one and what the fix was. One was a pandas pivot quietly producing duplicate rows. Another was a trend classifier that would have told a portfolio manager rising reserves were a bad sign. The third was a chart colour palette that ran out and silently gave four different countries the same line colour, found while generating a real chart for this README rather than by any test, since the charts had no test coverage at all until then. All three would have shipped clean if I'd stopped at "the unit tests pass" or "it runs without an error." None should have shipped at all, and the reason they didn't is the part of this I'd want a reviewer to look at closely.
 
 ## What I'd do differently in a real engagement
 
